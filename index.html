@@ -26,7 +26,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 <div id="role" class="v"><h1>🎈 Balloon Blast</h1><button id="bh">🖥 Host (QR dikhao)</button><p style="margin:6px">ya</p><input id="sn" placeholder="Apna naam likhein" maxlength="14"><button id="bs">🎮 Akele khelo (Solo)</button></div>
 <div id="host" class="v"><h1 style="font-size:1.4rem">🎈 Balloon Blast</h1>
 <div id="qrbox"><button id="qrb">📱 QR Code dikhao</button><h2 id="code" style="margin:6px 0;font-size:1.1rem"></h2>
-<p>2 players join karein, game khud shuru ho jayegi</p><p style="margin:4px"><input id="sn2" placeholder="Naam" maxlength="14" style="width:120px;padding:7px"> <button id="bs2" style="padding:8px 12px">🎮 Solo</button></p></div>
+<p>1) Apna naam likhein aur Mic ON karein<br>2) Dusra player QR scan kare, game dono par ek saath shuru hogi</p><p style="margin:4px"><button id="mic">🎤 Mic ON karein</button></p><p style="margin:4px"><input id="sn2" placeholder="Naam" maxlength="14" style="width:120px;padding:7px"> <button id="bs2" style="padding:8px 12px">🎮 Solo</button></p></div>
 <div id="board" class="bd"></div><h2 id="clock"></h2></div>
 <div id="name" class="v"><h1>🎈 Balloon Blast</h1><input id="cd" placeholder="Room code (g-xxxx)" maxlength="12"><input id="nm" placeholder="Apna naam likhein" maxlength="14"><input id="ct" placeholder="Aap ka shehar (city)" maxlength="24"><button id="go">Join</button><small>Join par aap ki approximate location sab ko dikhegi</small></div>
 <div id="wait" class="v"><h1>Intezar...</h1><p>Host game start karega</p><p style="font-size:.9rem">Balloon ka naam bolein, ya math sawal ka jawab bolein (math sahi = +2 points)</p><div id="wb" class="bd"></div></div>
@@ -54,7 +54,7 @@ let solo=false,R=null,G=null,dict=null,myPeer='',code='',off=0,idx=-1,me='',pl=[
 const row=p=>{const l=p.loc;return `<div>${esc(p.name)}: <b>${p.score}</b><br><small>📍 ${l?`<a href="https://www.openstreetmap.org/?mlat=${+l.la}&mlon=${+l.lo}#map=12/${+l.la}/${+l.lo}" target="_blank" rel="noopener">${p.city?esc(p.city)+' ':''}🗺 ${+l.la}, ${+l.lo}</a>`:(p.city?esc(p.city):'location off')}</small></div>`};
 const rows=()=>[...pl].sort((a,b)=>b.score-a.score).map(row).join('')||'Players ka intezar...';
 function board(){$('board').innerHTML=rows();$('wb').innerHTML=rows();
- if(!isHost){$('me').textContent=me+': '+score;const o=pl.filter((_,i)=>i!==idx).sort((a,b)=>b.score-a.score)[0];$('op').textContent=o?'🥇 '+o.name+': '+o.score:''}}
+ {$('me').textContent=me+': '+score;const o=pl.filter((_,i)=>i!==idx).sort((a,b)=>b.score-a.score)[0];$('op').textContent=o?o.name+': '+o.score:''}}
 /* ---------- Standalone runtime: MQTT relay on several public servers at once (room) + browser speech (dictation) ---------- */
 const stat=t=>{const e=document.getElementById('stat');if(e)e.textContent=t};
 const claude={use:async n=>{
@@ -94,14 +94,15 @@ const ready=(async()=>{try{R=await claude.use('room');dict=await claude.use('dic
 const snap=()=>plist.map(({peer,name,score,loc,city})=>({peer,name,score,loc,city}));
 function sync(){clearTimeout(st);st=setTimeout(()=>{pl=snap();G.emit('state',{players:pl});board()},200)}
 $('bh').onclick=async()=>{await ready;if(!R)return toast('Room nahi ban saka');
- isHost=true;code='g-'+Math.random().toString(36).slice(2,6);G=await R.join(code);if(G.n&&!G.n()){toast('Server nahi lag raha. Dusra network (mobile data/WiFi) try karein');isHost=false;show('role');return}show('host');
+ isHost=true;code='g-'+Math.random().toString(36).slice(2,6);G=await R.join(code);if(G.n&&!G.n()){toast('Server nahi lag raha. Dusra network (mobile data/WiFi) try karein');isHost=false;show('role');return}show('host');plist=[{peer:'host',name:'Host',score:0,loc:null,city:''}];idx=0;me='Host';pl=snap();board();
  const u=location.href.split('#')[0]+'#'+code;new QRCode($('qr'),{text:u,width:210,height:210});$('url').textContent=u;$('code').textContent='Code: '+code;$('code2').textContent='Code: '+code;
  $('qrb').onclick=()=>$('qrm').classList.add('on');$('qx').onclick=()=>$('qrm').classList.remove('on');$('qrm').onclick=e=>{if(e.target===$('qrm'))$('qrm').classList.remove('on')};
  G.on('join',m=>{const d=m.data||{};if(plist.some(p=>p.peer===m.peer)){sync();return}
   if(started||plist.length>=2)return G.emit('err',{peer:m.peer,msg:'Room full ya game shuru ho chuka'});
-  const l=d.loc&&{la:+d.loc.la||0,lo:+d.loc.lo||0};plist.push({peer:m.peer,name:String(d.name||'Player').slice(0,14),score:0,loc:l||null,city:String(d.city||'').slice(0,24)});sync();if(plist.length===2)setTimeout(startGame,1500)});
- G.on('score',m=>{const p=plist.find(x=>x.peer===m.peer);if(p&&started&&m.data){p.score=Math.min((+m.data.score)|0,9999);sync()}});setInterval(()=>G.emit('hb',{n:plist.length}),2000)};
-const startGame=()=>{if(started)return;started=true;$('qrbox').style.display='none';$('qrm').classList.remove('on');
+  const l=d.loc&&{la:+d.loc.la||0,lo:+d.loc.lo||0};plist.push({peer:m.peer,name:String(d.name||'Player').slice(0,14),score:0,loc:l||null,city:String(d.city||'').slice(0,24)});sync();if(plist.length===2)tryStart()});
+ G.on('score',m=>{const p=m.isMe?plist[0]:plist.find(x=>x.peer===m.peer);if(p&&started&&m.data){p.score=Math.min((+m.data.score)|0,9999);sync()}});setInterval(()=>G.emit('hb',{n:plist.length}),2000)};
+var micOn=false;const tryStart=()=>{if(started||plist.length<2)return;if(micOn)setTimeout(startGame,1500);else toast('Mic ON karein, phir game shuru hogi')};
+const startGame=()=>{if(started)return;started=true;plist[0].name=($('sn2').value.trim()||'Host').slice(0,14);me=plist[0].name;sync();$('qrbox').style.display='none';$('qrm').classList.remove('on');
  const m={seed:Math.random()*1e9|0,start:Date.now()+5000,now:Date.now(),dur:DUR};G.emit('start',m);[1000,2000,3000].forEach(t=>setTimeout(()=>G.emit('start',m),t));begin(m);
  setTimeout(()=>{clearTimeout(st);pl=snap();G.emit('state',{players:pl});G.emit('end',{});setTimeout(()=>G.emit('end',{}),1500);board();finish()},5000+DUR*1000+800)};
 /* ---------- PLAYER ---------- */
@@ -124,12 +125,12 @@ const soloGo=async n=>{me=n.trim()||'Player';solo=true;isHost=false;G=null;if(di
  pl=[{peer:'me',name:me,score:0,loc:null}];idx=0;
  begin({seed:Math.random()*1e9|0,start:Date.now()+4000,now:Date.now(),dur:DUR});setTimeout(finish,4000+DUR*1000)};
 $('bs').onclick=()=>soloGo($('sn').value);$('bs2').onclick=()=>soloGo($('sn2').value);
+$('mic').onclick=()=>{if(micOn)return;micOn=true;if(dict)dict.start().catch(()=>{micOn=false;toast('Mic permission allow karein')});try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(_){}if(!dict)micFallback();$('mic').textContent='🎤 Mic ON ✅';tryStart()};
 /* ---------- GAME ---------- */
 const left=()=>Math.max(0,Math.ceil((T0+DUR*1000-(Date.now()+off))/1000));
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 function begin(m){if(live)return;off=m.now-Date.now();T0=m.start;DUR=m.dur;rng=mul(m.seed);balloons=[];parts=[];nextSp=0;score=0;live=true;
- if(!isHost){show('game');fit();last=performance.now();loop()}
- else setInterval(()=>{if(live)$('clock').textContent=Date.now()+off<T0?'Get ready...':'⏱ '+fmt(left())},500)}
+ show('game');fit();last=performance.now();loop()}
 function fit(){const d=devicePixelRatio||1,v=$('cv');W=innerWidth;H=innerHeight;v.width=W*d;v.height=H*d;c=v.getContext('2d');c.setTransform(d,0,0,d,0,0)}
 function spawn(){const x=.12+rng()*.76,v=.09+rng()*.07,h=rng()*360|0,mt=rng()<.35,ra=rng(),rb=rng(),ro=rng();let i=rng()*POOL.length|0;
  const o={x,v,h,born:nextSp,minIdx:curIdx+1};
@@ -175,7 +176,7 @@ function heard(txt,ri,a){curIdx=Math.max(curIdx,ri);if(a===0)$('say').textConten
  const N=nums(txt);for(const b of balloons)if(!b.dead&&ri>=b.minIdx&&(b.a!==undefined?N.includes(b.a):norm(b.l).split(' ').every(x=>w.some(y=>y===x||(x.length>4&&lev(y,x)<=1)))))pop(b)}
 function useDict(){let ri=0;dict.onPartial(({text})=>heard(text,ri,0));dict.onFinal(({text})=>{heard(text,ri,0);ri++});
  dict.onState(({state,reason})=>{if(state==='listening'){curIdx=-1;ri=0;balloons.forEach(b=>b.minIdx=0)}
-  else if(state==='idle'&&!over&&!isHost&&reason!=='viewer_stopped')dict.start().catch(()=>{})})}
+  else if(state==='idle'&&!over&&reason!=='viewer_stopped')dict.start().catch(()=>{})})}
 function micFallback(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S)return toast('Voice ke liye Chrome browser use karein');
  const r=new S();r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
  r.onstart=()=>{curIdx=-1;balloons.forEach(b=>b.minIdx=0)};
@@ -184,7 +185,7 @@ function micFallback(){const S=window.SpeechRecognition||window.webkitSpeechReco
  r.onerror=e=>{if(e.error==='not-allowed')toast('Mic permission allow karein')};window._rec=r;r.start()}
 function finish(){live=false;over=true;try{window._rec&&window._rec.stop();dict&&dict.stop()}catch(_){}
  if(!pl.length)return;const mx=Math.max(...pl.map(p=>p.score)),ws=pl.map((p,i)=>p.score===mx?i:-1).filter(i=>i>=0);
- const txt=solo?'🎉 Game over! Score: '+score+'<br><button onclick="location.reload()">Dobara khelo</button>':ws.length>1?'🤝 Draw: '+ws.map(i=>esc(pl[i].name)).join(', '):!isHost?(ws[0]===idx?'🏆 Aap jeet gaye!':'😔 '+esc(pl[ws[0]].name)+' jeet gaya'):'🏆 '+esc(pl[ws[0]].name)+' wins!';
- if(!isHost){show('end');$('res').innerHTML=txt;$('fin').innerHTML=rows()}else{$('clock').innerHTML=txt+'<br><button onclick="location.reload()">New game</button>'}}
+ const txt=solo?'🎉 Game over! Score: '+score+'<br><button onclick="location.reload()">Dobara khelo</button>':ws.length>1?'🤝 Draw: '+ws.map(i=>esc(pl[i].name)).join(', '):(ws[0]===idx?'🏆 Aap jeet gaye!':'😔 '+esc(pl[ws[0]].name)+' jeet gaya');
+ show('end');$('res').innerHTML=txt;$('fin').innerHTML=rows()+'<button onclick="location.reload()">Dobara khelo</button>'}
 addEventListener('resize',()=>{if(c)fit()});
 </script></body></html>
