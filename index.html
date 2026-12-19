@@ -18,7 +18,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 #hud{position:absolute;top:env(safe-area-inset-top,0px);left:0;right:0;display:flex;justify-content:space-between;padding:10px 14px;font-weight:700;background:#fffa;color:#1a2a4a}
 #say{position:absolute;bottom:12px;left:0;right:0;font-size:1.2rem;font-weight:700}
 #toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1a2a4a;color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:9;max-width:90%}
-#stat{position:fixed;left:8px;bottom:4px;font-size:11px;z-index:30;pointer-events:none;text-shadow:0 1px 2px #000}
+#stat{position:fixed;left:8px;bottom:4px;right:8px;font-size:11px;z-index:30;pointer-events:none;text-shadow:0 1px 2px #000}
 </style></head><body>
 <div id="toast"></div><div id="stat"></div>
 <div id="qrm"><div class="mc"><div id="qr" style="display:inline-block;line-height:0;padding:4px"></div><p id="url" style="word-break:break-all;font-size:.65rem;margin:8px 0;opacity:.7"></p><p id="code2" style="font-weight:700;font-size:1.2rem;margin:4px 0"></p><button id="qx">✖ Band karein</button></div></div>
@@ -60,20 +60,20 @@ const stat=t=>{const e=document.getElementById('stat');if(e)e.textContent=t};
 const claude={use:async n=>{
  if(n==='room')return{join:code=>new Promise(res=>{
   const rnd=()=>Math.random().toString(36).slice(2,10),id=rnd(),H={},base='balloonblast/'+code+'/',L=base.length,seen=new Set(),cls=[];
-  const BR=[['wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['wss://mqtt.eclipseprojects.io:443/mqtt'],['wss://broker.emqx.io:8084/mqtt'],['wss://broker.hivemq.com:8884/mqtt'],['wss://test.mosquitto.org:8081']];
+  const BR=[['shiftr','wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['eclipse','wss://mqtt.eclipseprojects.io:443/mqtt'],['emqx','wss://broker.emqx.io:8084/mqtt'],['hivemq','wss://broker.hivemq.com:8884/mqtt'],['hivemq2','wss://broker.mqttdashboard.com:8884/mqtt'],['mosquitto','wss://test.mosquitto.org:8081'],['mqtthq','wss://public.mqtthq.com:8084/mqtt']];
   const dl=(t,d,p)=>(H[t]||[]).forEach(f=>f({data:d,peer:p,isMe:p===id,sameTab:p===id}));
-  const G={on(t,f){(H[t]=H[t]||[]).push(f)},
+  const G={n:()=>cls.filter(c=>c.connected).length,on(t,f){(H[t]=H[t]||[]).push(f)},
    async emit(t,d){const i=rnd()+rnd();seen.add(i);cls.forEach(c=>{if(c.connected)c.publish(base+t,JSON.stringify({i,d,p:id}),{qos:1})});dl(t,d,id)}};
   if(typeof mqtt==='undefined'){stat('❌ Library load nahi hui, page refresh karein');toast('Library load nahi hui');return res(G)}
   let ok=0,settled=0,done=false;
   const fin=()=>{if(done)return;done=true;if(!ok){stat('❌ Koi server nahi laga. Network badal kar (WiFi/mobile data) dobara try karein');toast('Connection error: network')}res(G)};
-  const show=()=>stat('✅ '+cls.filter(c=>c.connected).length+'/'+BR.length+' server connected');
+  const show=()=>stat('✅ '+cls.filter(c=>c.connected).length+'/'+BR.length+' server connected: '+cls.filter(c=>c.connected).map(c=>c.nm).join(', '));
   stat('🔌 Servers se connect ho raha hai...');
-  BR.forEach(([u,o],k)=>{
+  BR.forEach(([nm,u,o],k)=>{
    let st=0,c;const settle=()=>{if(st)return;st=1;settled++;if(settled===BR.length)fin()};
    try{c=mqtt.connect(u,Object.assign({connectTimeout:6000,reconnectPeriod:0,clientId:'bb'+id+k},o||{}))}catch(_){settle();return}
    setTimeout(()=>{if(!st){settle();try{c.end(true)}catch(_){}}},7000);
-   c.on('connect',()=>c.subscribe(base+'#',{qos:1},e=>{if(e)return settle();if(!cls.includes(c))cls.push(c);c.options.reconnectPeriod=2000;ok++;show();if(ok===1)setTimeout(fin,2500);settle()}));
+   c.on('connect',()=>c.subscribe(base+'#',{qos:1},e=>{if(e)return settle();c.nm=nm;if(!cls.includes(c))cls.push(c);c.options.reconnectPeriod=2000;ok++;show();if(ok===1)setTimeout(fin,2500);settle()}));
    c.on('message',(tp,m)=>{try{const o=JSON.parse(m.toString());if(seen.has(o.i))return;seen.add(o.i);if(seen.size>800)seen.delete(seen.values().next().value);dl(tp.slice(L),o.d,o.p)}catch(_){}});
    c.on('error',settle);c.on('close',()=>{if(done)show()});c.on('reconnect',show);
   });
@@ -94,13 +94,13 @@ const ready=(async()=>{try{R=await claude.use('room');dict=await claude.use('dic
 const snap=()=>plist.map(({peer,name,score,loc,city})=>({peer,name,score,loc,city}));
 function sync(){clearTimeout(st);st=setTimeout(()=>{pl=snap();G.emit('state',{players:pl});board()},200)}
 $('bh').onclick=async()=>{await ready;if(!R)return toast('Room nahi ban saka');
- isHost=true;code='g-'+Math.random().toString(36).slice(2,6);G=await R.join(code);show('host');
+ isHost=true;code='g-'+Math.random().toString(36).slice(2,6);G=await R.join(code);if(G.n&&!G.n()){toast('Server nahi lag raha. Dusra network (mobile data/WiFi) try karein');isHost=false;show('role');return}show('host');
  const u=location.href.split('#')[0]+'#'+code;new QRCode($('qr'),{text:u,width:210,height:210});$('url').textContent=u;$('code').textContent='Code: '+code;$('code2').textContent='Code: '+code;
  $('qrb').onclick=()=>$('qrm').classList.add('on');$('qx').onclick=()=>$('qrm').classList.remove('on');$('qrm').onclick=e=>{if(e.target===$('qrm'))$('qrm').classList.remove('on')};
  G.on('join',m=>{const d=m.data||{};if(plist.some(p=>p.peer===m.peer)){sync();return}
   if(started||plist.length>=2)return G.emit('err',{peer:m.peer,msg:'Room full ya game shuru ho chuka'});
   const l=d.loc&&{la:+d.loc.la||0,lo:+d.loc.lo||0};plist.push({peer:m.peer,name:String(d.name||'Player').slice(0,14),score:0,loc:l||null,city:String(d.city||'').slice(0,24)});sync();if(plist.length===2)setTimeout(startGame,1500)});
- G.on('score',m=>{const p=plist.find(x=>x.peer===m.peer);if(p&&started&&m.data){p.score=Math.min((+m.data.score)|0,9999);sync()}})};
+ G.on('score',m=>{const p=plist.find(x=>x.peer===m.peer);if(p&&started&&m.data){p.score=Math.min((+m.data.score)|0,9999);sync()}});setInterval(()=>G.emit('hb',{n:plist.length}),2000)};
 const startGame=()=>{if(started)return;started=true;$('qrbox').style.display='none';$('qrm').classList.remove('on');
  const m={seed:Math.random()*1e9|0,start:Date.now()+5000,now:Date.now(),dur:DUR};G.emit('start',m);[1000,2000,3000].forEach(t=>setTimeout(()=>G.emit('start',m),t));begin(m);
  setTimeout(()=>{clearTimeout(st);pl=snap();G.emit('state',{players:pl});G.emit('end',{});setTimeout(()=>G.emit('end',{}),1500);board();finish()},5000+DUR*1000+800)};
@@ -112,12 +112,12 @@ $('go').onclick=async()=>{me=$('nm').value.trim()||'Player';code=$('cd').value.t
  try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(_){}
  await ready;if(!dict)micFallback();if(!R){toast('Real-time room available nahi');$('go').disabled=false;return}
  const loc=await getLoc();G=await R.join(code);
- G.on('join',m=>{if(m.isMe&&m.sameTab)myPeer=m.peer});
+ G.on('join',m=>{if(m.isMe&&m.sameTab)myPeer=m.peer});let hb=false;G.on('hb',()=>{hb=true;if(typeof stat==='function')stat('📡 Host ka signal mil raha hai')});
  G.on('state',m=>{pl=(m.data&&m.data.players)||[];idx=pl.findIndex(p=>p.peer===myPeer);if(idx>=0&&$('name').classList.contains('on'))show('wait');board()});
  G.on('start',m=>begin(m.data));G.on('end',()=>finish());
  G.on('err',m=>{if(m.data&&m.data.peer===myPeer){toast(m.data.msg);$('go').disabled=false}});
  const jp={name:me,loc,city:$('ct').value.trim().slice(0,24)};await G.emit('join',jp);const jt=setInterval(()=>{if(idx>=0)return clearInterval(jt);G.emit('join',jp)},2000);
- setTimeout(()=>{if(idx<0){toast('Host nahi mila, code check karein');$('go').disabled=false;clearInterval(jt)}},20000)};
+ setTimeout(()=>{if(idx<0){toast(hb?'Host ka signal mila lekin join nahi hua, dobara Join dabayein':'Host ka koi signal nahi aa raha. Laptop par page khula hai aur neeche servers connected likha hai?');$('go').disabled=false;clearInterval(jt)}},20000)};
 const soloGo=async n=>{me=n.trim()||'Player';solo=true;isHost=false;G=null;if(dict)dict.start().catch(()=>toast('Mic permission allow karein'));
  try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(_){}
  await ready;if(!dict)micFallback();
