@@ -18,8 +18,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 #hud{position:absolute;top:env(safe-area-inset-top,0px);left:0;right:0;display:flex;justify-content:space-between;padding:10px 14px;font-weight:700;background:#fffa;color:#1a2a4a}
 #say{position:absolute;bottom:12px;left:0;right:0;font-size:1.2rem;font-weight:700}
 #toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1a2a4a;color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:9;max-width:90%}
+#stat{position:fixed;left:8px;bottom:4px;font-size:11px;z-index:30;pointer-events:none;text-shadow:0 1px 2px #000}
 </style></head><body>
-<div id="toast"></div>
+<div id="toast"></div><div id="stat"></div>
 <div id="qrm"><div class="mc"><div id="qr" style="display:inline-block;line-height:0;padding:4px"></div><p id="url" style="word-break:break-all;font-size:.65rem;margin:8px 0;opacity:.7"></p><p id="code2" style="font-weight:700;font-size:1.2rem;margin:4px 0"></p><button id="qx">✖ Band karein</button></div></div>
 
 <div id="role" class="v"><h1>🎈 Balloon Blast</h1><button id="bh">🖥 Host (QR dikhao)</button><p style="margin:6px">ya</p><input id="sn" placeholder="Apna naam likhein" maxlength="14"><button id="bs">🎮 Akele khelo (Solo)</button></div>
@@ -55,22 +56,27 @@ const rows=()=>[...pl].sort((a,b)=>b.score-a.score).map(row).join('')||'Players 
 function board(){$('board').innerHTML=rows();$('wb').innerHTML=rows();
  if(!isHost){$('me').textContent=me+': '+score;const o=pl.filter((_,i)=>i!==idx).sort((a,b)=>b.score-a.score)[0];$('op').textContent=o?'🥇 '+o.name+': '+o.score:''}}
 /* ---------- Standalone runtime: MQTT relay (room) + browser speech (dictation) ---------- */
+const stat=t=>{const e=document.getElementById('stat');if(e)e.textContent=t};
 const claude={use:async n=>{
  if(n==='room')return{join:code=>new Promise(res=>{
   const id=Math.random().toString(36).slice(2,10),H={},base='balloonblast/'+code+'/',L=base.length;
-  const BR=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://mqtt.eclipseprojects.io/mqtt','wss://test.mosquitto.org:8081'];
+  const BR=[['wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['wss://mqtt.eclipseprojects.io:443/mqtt'],['wss://broker.emqx.io:8084/mqtt'],['wss://broker.hivemq.com:8884/mqtt'],['wss://test.mosquitto.org:8081']];
   const dl=(t,d,p)=>(H[t]||[]).forEach(f=>f({data:d,peer:p,isMe:p===id,sameTab:p===id}));
   let cl=null,bi=0;
   const G={on(t,f){(H[t]=H[t]||[]).push(f)},
    async emit(t,d){if(cl&&cl.connected)cl.publish(base+t,JSON.stringify({d,p:id}),{qos:1})}};
   const go=()=>{
-   if(bi>=BR.length){toast('Connection error: network (internet check karein)');return res(G)}
-   let fin=false,to;const c=mqtt.connect(BR[bi++],{connectTimeout:6000,reconnectPeriod:0,clientId:'bb'+id+bi});
+   if(typeof mqtt==='undefined'){stat('❌ Library load nahi hui, page refresh karein');toast('Library load nahi hui');return res(G)}
+   if(bi>=BR.length){stat('❌ Koi server nahi laga. Network badal kar (WiFi/mobile data) dobara try karein');toast('Connection error: network');return res(G)}
+   const k=bi++;stat('🔌 Server '+(k+1)+'/'+BR.length+' se connect ho raha hai...');
+   let fin=false,to;const c=mqtt.connect(BR[k][0],Object.assign({connectTimeout:6000,reconnectPeriod:0,clientId:'bb'+id+k},BR[k][1]||{}));
    const next=()=>{if(fin)return;fin=true;clearTimeout(to);try{c.end(true)}catch(_){}go()};
    to=setTimeout(next,7000);
-   c.on('connect',()=>{if(fin)return;c.subscribe(base+'#',{qos:1},e=>{if(fin)return;if(e)return next();fin=true;clearTimeout(to);cl=c;c.options.reconnectPeriod=2000;res(G)})});
+   c.on('connect',()=>{if(fin)return;c.subscribe(base+'#',{qos:1},e=>{if(fin)return;if(e)return next();fin=true;clearTimeout(to);cl=c;c.options.reconnectPeriod=2000;stat('✅ Connected (server '+(k+1)+')');res(G)})});
    c.on('message',(tp,m)=>{try{const o=JSON.parse(m.toString());dl(tp.slice(L),o.d,o.p)}catch(_){}});
    c.on('error',()=>{if(!fin)next()});
+   c.on('close',()=>{if(fin&&cl===c)stat('⚠ Connection toot gaya, dobara jur raha hai...')});
+   c.on('reconnect',()=>stat('🔌 Dobara connect ho raha hai...'));
   };go()})};
  if(n==='dictation'){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S)return null;
   let r,pf=()=>{},ff=()=>{},sf=()=>{},stopped=false;
