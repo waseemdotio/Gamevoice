@@ -55,29 +55,29 @@ const row=p=>{const l=p.loc;return `<div>${esc(p.name)}: <b>${p.score}</b><br><s
 const rows=()=>[...pl].sort((a,b)=>b.score-a.score).map(row).join('')||'Players ka intezar...';
 function board(){$('board').innerHTML=rows();$('wb').innerHTML=rows();
  if(!isHost){$('me').textContent=me+': '+score;const o=pl.filter((_,i)=>i!==idx).sort((a,b)=>b.score-a.score)[0];$('op').textContent=o?'🥇 '+o.name+': '+o.score:''}}
-/* ---------- Standalone runtime: MQTT relay (room) + browser speech (dictation) ---------- */
+/* ---------- Standalone runtime: MQTT relay on several public servers at once (room) + browser speech (dictation) ---------- */
 const stat=t=>{const e=document.getElementById('stat');if(e)e.textContent=t};
 const claude={use:async n=>{
  if(n==='room')return{join:code=>new Promise(res=>{
-  const id=Math.random().toString(36).slice(2,10),H={},base='balloonblast/'+code+'/',L=base.length;
+  const rnd=()=>Math.random().toString(36).slice(2,10),id=rnd(),H={},base='balloonblast/'+code+'/',L=base.length,seen=new Set(),cls=[];
   const BR=[['wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['wss://mqtt.eclipseprojects.io:443/mqtt'],['wss://broker.emqx.io:8084/mqtt'],['wss://broker.hivemq.com:8884/mqtt'],['wss://test.mosquitto.org:8081']];
   const dl=(t,d,p)=>(H[t]||[]).forEach(f=>f({data:d,peer:p,isMe:p===id,sameTab:p===id}));
-  let cl=null,bi=0;
   const G={on(t,f){(H[t]=H[t]||[]).push(f)},
-   async emit(t,d){if(cl&&cl.connected)cl.publish(base+t,JSON.stringify({d,p:id}),{qos:1})}};
-  const go=()=>{
-   if(typeof mqtt==='undefined'){stat('❌ Library load nahi hui, page refresh karein');toast('Library load nahi hui');return res(G)}
-   if(bi>=BR.length){stat('❌ Koi server nahi laga. Network badal kar (WiFi/mobile data) dobara try karein');toast('Connection error: network');return res(G)}
-   const k=bi++;stat('🔌 Server '+(k+1)+'/'+BR.length+' se connect ho raha hai...');
-   let fin=false,to;const c=mqtt.connect(BR[k][0],Object.assign({connectTimeout:6000,reconnectPeriod:0,clientId:'bb'+id+k},BR[k][1]||{}));
-   const next=()=>{if(fin)return;fin=true;clearTimeout(to);try{c.end(true)}catch(_){}go()};
-   to=setTimeout(next,7000);
-   c.on('connect',()=>{if(fin)return;c.subscribe(base+'#',{qos:1},e=>{if(fin)return;if(e)return next();fin=true;clearTimeout(to);cl=c;c.options.reconnectPeriod=2000;stat('✅ Connected (server '+(k+1)+')');res(G)})});
-   c.on('message',(tp,m)=>{try{const o=JSON.parse(m.toString());dl(tp.slice(L),o.d,o.p)}catch(_){}});
-   c.on('error',()=>{if(!fin)next()});
-   c.on('close',()=>{if(fin&&cl===c)stat('⚠ Connection toot gaya, dobara jur raha hai...')});
-   c.on('reconnect',()=>stat('🔌 Dobara connect ho raha hai...'));
-  };go()})};
+   async emit(t,d){const i=rnd()+rnd();seen.add(i);cls.forEach(c=>{if(c.connected)c.publish(base+t,JSON.stringify({i,d,p:id}),{qos:1})});dl(t,d,id)}};
+  if(typeof mqtt==='undefined'){stat('❌ Library load nahi hui, page refresh karein');toast('Library load nahi hui');return res(G)}
+  let ok=0,settled=0,done=false;
+  const fin=()=>{if(done)return;done=true;if(!ok){stat('❌ Koi server nahi laga. Network badal kar (WiFi/mobile data) dobara try karein');toast('Connection error: network')}res(G)};
+  const show=()=>stat('✅ '+cls.filter(c=>c.connected).length+'/'+BR.length+' server connected');
+  stat('🔌 Servers se connect ho raha hai...');
+  BR.forEach(([u,o],k)=>{
+   let st=0,c;const settle=()=>{if(st)return;st=1;settled++;if(settled===BR.length)fin()};
+   try{c=mqtt.connect(u,Object.assign({connectTimeout:6000,reconnectPeriod:0,clientId:'bb'+id+k},o||{}))}catch(_){settle();return}
+   setTimeout(()=>{if(!st){settle();try{c.end(true)}catch(_){}}},7000);
+   c.on('connect',()=>c.subscribe(base+'#',{qos:1},e=>{if(e)return settle();if(!cls.includes(c))cls.push(c);c.options.reconnectPeriod=2000;ok++;show();if(ok===1)setTimeout(fin,2500);settle()}));
+   c.on('message',(tp,m)=>{try{const o=JSON.parse(m.toString());if(seen.has(o.i))return;seen.add(o.i);if(seen.size>800)seen.delete(seen.values().next().value);dl(tp.slice(L),o.d,o.p)}catch(_){}});
+   c.on('error',settle);c.on('close',()=>{if(done)show()});c.on('reconnect',show);
+  });
+  setTimeout(fin,9000)})};
  if(n==='dictation'){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S)return null;
   let r,pf=()=>{},ff=()=>{},sf=()=>{},stopped=false;
   return{onPartial:f=>{pf=f},onFinal:f=>{ff=f},onState:f=>{sf=f},
@@ -97,13 +97,13 @@ $('bh').onclick=async()=>{await ready;if(!R)return toast('Room nahi ban saka');
  isHost=true;code='g-'+Math.random().toString(36).slice(2,6);G=await R.join(code);show('host');
  const u=location.href.split('#')[0]+'#'+code;new QRCode($('qr'),{text:u,width:210,height:210});$('url').textContent=u;$('code').textContent='Code: '+code;$('code2').textContent='Code: '+code;
  $('qrb').onclick=()=>$('qrm').classList.add('on');$('qx').onclick=()=>$('qrm').classList.remove('on');$('qrm').onclick=e=>{if(e.target===$('qrm'))$('qrm').classList.remove('on')};
- G.on('join',m=>{const d=m.data||{};if(plist.some(p=>p.peer===m.peer))return;
+ G.on('join',m=>{const d=m.data||{};if(plist.some(p=>p.peer===m.peer)){sync();return}
   if(started||plist.length>=2)return G.emit('err',{peer:m.peer,msg:'Room full ya game shuru ho chuka'});
   const l=d.loc&&{la:+d.loc.la||0,lo:+d.loc.lo||0};plist.push({peer:m.peer,name:String(d.name||'Player').slice(0,14),score:0,loc:l||null,city:String(d.city||'').slice(0,24)});sync();if(plist.length===2)setTimeout(startGame,1500)});
  G.on('score',m=>{const p=plist.find(x=>x.peer===m.peer);if(p&&started&&m.data){p.score=Math.min((+m.data.score)|0,9999);sync()}})};
 const startGame=()=>{if(started)return;started=true;$('qrbox').style.display='none';$('qrm').classList.remove('on');
- const m={seed:Math.random()*1e9|0,start:Date.now()+5000,now:Date.now(),dur:DUR};G.emit('start',m);begin(m);
- setTimeout(()=>{clearTimeout(st);pl=snap();G.emit('state',{players:pl});G.emit('end',{});board();finish()},5000+DUR*1000+800)};
+ const m={seed:Math.random()*1e9|0,start:Date.now()+5000,now:Date.now(),dur:DUR};G.emit('start',m);[1000,2000,3000].forEach(t=>setTimeout(()=>G.emit('start',m),t));begin(m);
+ setTimeout(()=>{clearTimeout(st);pl=snap();G.emit('state',{players:pl});G.emit('end',{});setTimeout(()=>G.emit('end',{}),1500);board();finish()},5000+DUR*1000+800)};
 /* ---------- PLAYER ---------- */
 const getLoc=()=>new Promise(r=>{try{if(!navigator.geolocation)return r(null);navigator.geolocation.getCurrentPosition(p=>r({la:+p.coords.latitude.toFixed(2),lo:+p.coords.longitude.toFixed(2)}),()=>r(null),{timeout:4000})}catch(_){r(null)}});
 if(location.hash.length>1){code=location.hash.slice(1);$('cd').value=code;show('name')}else{show('role');ready.then(()=>{if(R)$('bh').click()})}
@@ -116,8 +116,8 @@ $('go').onclick=async()=>{me=$('nm').value.trim()||'Player';code=$('cd').value.t
  G.on('state',m=>{pl=(m.data&&m.data.players)||[];idx=pl.findIndex(p=>p.peer===myPeer);if(idx>=0&&$('name').classList.contains('on'))show('wait');board()});
  G.on('start',m=>begin(m.data));G.on('end',()=>finish());
  G.on('err',m=>{if(m.data&&m.data.peer===myPeer){toast(m.data.msg);$('go').disabled=false}});
- await G.emit('join',{name:me,loc,city:$('ct').value.trim().slice(0,24)});
- setTimeout(()=>{if(idx<0){toast('Host nahi mila, code check karein');$('go').disabled=false}},8000)};
+ const jp={name:me,loc,city:$('ct').value.trim().slice(0,24)};await G.emit('join',jp);const jt=setInterval(()=>{if(idx>=0)return clearInterval(jt);G.emit('join',jp)},2000);
+ setTimeout(()=>{if(idx<0){toast('Host nahi mila, code check karein');$('go').disabled=false;clearInterval(jt)}},20000)};
 const soloGo=async n=>{me=n.trim()||'Player';solo=true;isHost=false;G=null;if(dict)dict.start().catch(()=>toast('Mic permission allow karein'));
  try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(_){}
  await ready;if(!dict)micFallback();
