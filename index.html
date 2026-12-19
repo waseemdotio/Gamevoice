@@ -34,14 +34,24 @@ body.mob h1{font-size:2.3rem}
 body.mob .play{min-width:0;width:100%}
 #hud{position:fixed;top:max(.7rem,env(safe-area-inset-top));left:.8rem;right:.8rem;display:none;justify-content:space-between;gap:.5rem;z-index:5;pointer-events:none}
 body.playing #hud{display:flex}
-#hud span{background:rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:.45rem 1rem;font-weight:800;font-size:1.1rem;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+#hud span,#hud2 span{background:rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:.45rem 1rem;font-weight:800;font-size:1.1rem;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+#hud2{position:fixed;top:calc(max(.7rem,env(safe-area-inset-top)) + 3.3rem);left:.8rem;right:.8rem;display:none;justify-content:space-between;align-items:flex-start;gap:.5rem;z-index:5;pointer-events:none}
+body.playing #hud2{display:flex}
+#hud2 span{font-size:.9rem;padding:.3rem .8rem;max-width:72vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mu{pointer-events:auto;cursor:pointer}
+.lvl{font-size:1.7rem;font-weight:900;padding:.4rem 1.2rem;border-radius:999px;background:linear-gradient(135deg,#ffd166,#ff8a3d);color:#3a1d00;text-shadow:none;box-shadow:0 8px 24px rgba(255,138,61,.5)}
+.stats{display:flex;gap:.7rem;flex-wrap:wrap;justify-content:center}
+.stats span{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.4);border-radius:1rem;padding:.4rem .9rem;font-size:1rem}
+.stats b{font-size:1.25rem;margin-left:.3rem}
+#elc a{color:#fff}
 #say{position:fixed;bottom:max(1rem,env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-weight:700;font-size:1.3rem;text-shadow:0 2px 8px rgba(0,0,0,.65);z-index:5;pointer-events:none;padding:0 1rem}
 .big{font-size:4.5rem;font-weight:900;line-height:1;text-shadow:0 6px 24px rgba(10,20,80,.5)}
-#toast{position:fixed;top:4rem;left:50%;transform:translateX(-50%);background:#10306b;color:#fff;padding:.7rem 1.1rem;border-radius:1rem;display:none;z-index:20;max-width:90%;text-align:center}
+#toast{position:fixed;top:7.5rem;left:50%;transform:translateX(-50%);background:#10306b;color:#fff;padding:.7rem 1.1rem;border-radius:1rem;display:none;z-index:20;max-width:90%;text-align:center}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div id="toast"></div>
-<div id="hud"><span id="me"></span><span id="tm"></span><span id="best"></span></div>
+<div id="hud"><span id="me"></span><span id="tm"></span><span id="wr"></span></div>
+<div id="hud2"><span id="loc">📍 ...</span><span id="mu">🔊 Music</span></div>
 <div id="say"></div>
 
 <div id="menu" class="v on"><div class="card">
@@ -55,7 +65,9 @@ body.playing #hud{display:flex}
 </div></div>
 
 <div id="end" class="v"><div class="card one">
- <h1>🎉 Game Over</h1><div class="big" id="sc"></div><p class="sub" id="bs"></p><button id="again">🔁 Dobara khelo</button>
+ <h1>🎉 Game Over</h1><div class="lvl" id="lv"></div><div class="big" id="sc"></div>
+ <div class="stats"><span>✅ Sahi<b id="s1"></b></span><span>❌ Galat<b id="s2"></b></span><span>🎯 Accuracy<b id="s3"></b></span></div>
+ <p class="sub" id="nx"></p><p class="sub" id="bs"></p><p class="sub" id="elc"></p><button id="again">🔁 Dobara khelo</button>
 </div></div>
 
 <script>
@@ -85,8 +97,11 @@ function nums(t){const w=t.toLowerCase().replace(/-/g,' ').match(/\d+|[a-z]+/g)|
  if(cur!==null)o.push(cur);return o}
 
 /* ---------- State ---------- */
-const DUR=300; // game ka waqt (seconds)
-let me='Player',score=0,best=0,live=false,T0=0,nextSp=0,balloons=[],curIdx=-1,ac=null,say0='';
+const DUR=120; // game ka waqt (seconds) = 2 minute
+const LEVELS=[{min:0,n:'Beginner',e:'🐣'},{min:6,n:'Learner',e:'🌱'},{min:15,n:'Player',e:'🎯'},{min:27,n:'Expert',e:'🚀'},{min:42,n:'Master',e:'🏆'},{min:60,n:'Legend',e:'👑'}];
+const lvOf=s=>{let i=0;LEVELS.forEach((l,k)=>{if(s>=l.min)i=k});return i};
+let me='Player',score=0,right=0,wrong=0,best=0,live=false,T0=0,nextSp=0,balloons=[],curIdx=-1,ac=null,hits={},jd={},wrongFlash=0,LOC=null,locAsked=false;
+const hudMe=()=>{$('me').textContent=me+' · Lv '+(lvOf(score)+1)+': '+score};
 try{best=+localStorage.getItem('bbbest')||0;$('sn').value=localStorage.getItem('bbname')||''}catch(_){}
 
 /* ---------- Canvas scene (4K-ready: dpr 1.5x-3x) ---------- */
@@ -160,7 +175,29 @@ function drawFx(dt){
  c.globalAlpha=1}
 function snd(){if(!ac)return;try{const n=ac.sampleRate*.15|0,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**2;
  const s=ac.createBufferSource();s.buffer=buf;s.connect(ac.destination);s.start()}catch(_){}}
-function pop(b){b.dead=true;const pts=b.a!==undefined?2:1;score+=pts;$('me').textContent=me+': '+score;burst(b,pts);snd()}
+function buzz(){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(190,t);o.frequency.exponentialRampToValueAtTime(90,t+.22);
+ g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(g);g.connect(ac.destination);o.start();o.stop(t+.26)}catch(_){}}
+function pop(b){b.dead=true;const pts=b.a!==undefined?2:1,o=lvOf(score);score+=pts;right++;hudMe();burst(b,pts);snd();if(lvOf(score)>o)toast('⭐ Level Up! '+LEVELS[lvOf(score)].e+' '+LEVELS[lvOf(score)].n)}
+/* ---------- Background music (WebAudio, koi file nahi chahiye) ---------- */
+const mus={on:true,gain:null,timer:null,step:0,next:0};
+const CH=[[130.81,[261.63,329.63,392,523.25]],[110,[220,261.63,329.63,440]],[87.31,[174.61,220,261.63,349.23]],[98,[196,246.94,293.66,392]]],PENT=[523.25,587.33,659.25,783.99,880];
+function note(f,t,d,type,v){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(mus.gain);o.start(t);o.stop(t+d+.05)}
+function musSched(){if(!mus.gain)return;while(mus.next<ac.currentTime+.3){const t=mus.next,s=mus.step%8,ch=CH[(mus.step>>3)%4];
+ note(ch[1][[0,1,2,3,2,1,2,1][s]],t,.3,'triangle',.55);
+ if(s===0||s===4)note(ch[0],t,.5,'sine',.9);
+ if(s%2===0&&Math.random()<.6)note(PENT[Math.random()*5|0],t,.22,'sine',.35);
+ mus.next+=.25;mus.step++}}
+function musicStart(){if(!ac||mus.timer)return;mus.gain=ac.createGain();mus.gain.gain.value=mus.on?.12:0;mus.gain.connect(ac.destination);mus.step=0;mus.next=ac.currentTime+.1;mus.timer=setInterval(musSched,100)}
+function musicStop(){if(!mus.timer)return;clearInterval(mus.timer);mus.timer=null;const g=mus.gain;mus.gain=null;try{g.gain.setTargetAtTime(0,ac.currentTime,.3);setTimeout(()=>{try{g.disconnect()}catch(_){}},1500)}catch(_){}}
+$('mu').onclick=()=>{mus.on=!mus.on;$('mu').textContent=mus.on?'🔊 Music':'🔇 Music';if(mus.gain)mus.gain.gain.setTargetAtTime(mus.on?.12:0,ac.currentTime,.05)};
+/* ---------- Player ki location ---------- */
+function setLoc(){$('loc').textContent='📍 '+(LOC.city||(LOC.la+', '+LOC.lo))}
+function locInit(){if(LOC){setLoc();return}if(locAsked)return;locAsked=true;$('loc').textContent='📍 Location dhoond rahe hain...';
+ if(!navigator.geolocation){$('loc').textContent='📍 Location off';return}
+ navigator.geolocation.getCurrentPosition(async p=>{const la=+p.coords.latitude.toFixed(4),lo=+p.coords.longitude.toFixed(4);LOC={la,lo,city:''};setLoc();
+  try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=en&lat='+la+'&lon='+lo),j=await r.json(),a=j.address||{};
+   LOC.city=[a.city||a.town||a.village||a.county||a.state_district,a.state,a.country].filter(Boolean).join(', ');setLoc()}catch(_){}},
+  ()=>{$('loc').textContent='📍 Location off (permission allow karein)'},{timeout:8000,maximumAge:600000})}
 
 /* ---------- Game ---------- */
 function spawn(){const x=.12+Math.random()*.76,v=.09+Math.random()*.07,h=Math.random()*360|0,mt=Math.random()<.35,ra=Math.random(),rb=Math.random(),ro=Math.random();let i=Math.random()*POOL.length|0;
@@ -174,7 +211,7 @@ function spawn(){const x=.12+Math.random()*.76,v=.09+Math.random()*.07,h=Math.ra
 const left=()=>Math.max(0,Math.ceil((T0+DUR*1000-Date.now())/1000));
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 function gameTick(){const el=(Date.now()-T0)/1000,r=R();
- while(el>=nextSp){spawn();nextSp+=Math.max(1,1.8-el/300)}
+ while(el>=nextSp){spawn();nextSp+=Math.max(1,1.8-el/150)}
  balloons=balloons.filter(b=>!b.dead&&!(b.Y<-r*3));
  for(const b of balloons){b.X=b.x*W;b.Y=(1.15-(el-b.born)*b.v)*H;drawBalloon(b,b.X,b.Y,el,r)}
  if(el<0){const n=Math.ceil(-el),fr=-el-Math.floor(-el);c.globalAlpha=Math.min(1,fr*2);c.fillStyle='#fff';c.font=`900 ${Math.min(W,H)*.22*(1+(1-fr)*.25)}px system-ui`;c.textAlign='center';c.textBaseline='middle';
@@ -190,16 +227,22 @@ function loop(now){const dt=Math.min((now-last)/1000,.1);last=now;T+=dt;
  for(const f of flocks){f.x+=f.v*f.dir*dt;const tail=f.x-f.dir*f.mx*f.s;if((f.dir>0&&tail>W+4*f.s)||(f.dir<0&&tail<-4*f.s)){f.x=f.dir>0?-4*f.s:W+4*f.s;f.y=H*(.06+Math.random()*.6)}}
  for(const b of birds){const f=b.f;drawBird(f.x-f.dir*b.dx*f.s,f.y+b.dy*f.s+Math.sin(T*.9+b.ph)*f.s*.5,f.s,T*b.rate+b.ph,f.dir,f.pal,f.al)}
  if(live)gameTick();else ambTick(dt);
- drawFx(dt);requestAnimationFrame(loop)}
+ drawFx(dt);
+ if(wrongFlash>0){c.fillStyle='rgba(255,40,60,'+(wrongFlash/.35*.28)+')';c.fillRect(0,0,W,H);wrongFlash-=dt}
+ requestAnimationFrame(loop)}
 
 /* ---------- Voice (browser speech recognition) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,recOn=false;
 function heard(txt,ri,a){curIdx=Math.max(curIdx,ri);if(a===0)$('say').textContent='🎤 '+txt;const w=norm(txt).split(/\s+/),N=nums(txt);
- for(const b of balloons)if(!b.dead&&ri>=b.minIdx&&(b.a!==undefined?N.includes(b.a):norm(b.l).split(' ').every(x=>w.some(y=>y===x||(x.length>4&&lev(y,x)<=1)))))pop(b)}
+ for(const b of balloons)if(!b.dead&&ri>=b.minIdx&&(b.a!==undefined?N.includes(b.a):norm(b.l).split(' ').every(x=>w.some(y=>y===x||(x.length>4&&lev(y,x)<=1)))))pop(b),hits[ri]=1}
+/* final bol-chaal jis se koi balloon na phuta, woh galat answer hai */
+function judge(txt,ri){if(jd[ri])return;jd[ri]=1;if(!live||Date.now()<T0||hits[ri]||(!norm(txt)&&!nums(txt).length))return;
+ if(!balloons.some(b=>!b.dead&&b.Y>0&&b.Y<H))return;
+ wrong++;wrongFlash=.35;buzz();$('wr').textContent='❌ '+wrong;$('say').textContent='❌ Galat: '+txt}
 function micStart(){if(!SR)return false;
  if(!rec){rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;
-  rec.onstart=()=>{curIdx=-1;balloons.forEach(b=>b.minIdx=0)};
-  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)for(let a=0;a<e.results[i].length;a++)heard(e.results[i][a].transcript,i,a)};
+  rec.onstart=()=>{curIdx=-1;hits={};jd={};balloons.forEach(b=>b.minIdx=0)};
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){for(let a=0;a<e.results[i].length;a++)heard(e.results[i][a].transcript,i,a);if(e.results[i].isFinal)judge(e.results[i][0].transcript,i)}};
   rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(_){}},200)};
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){recOn=false;toast('Mic permission allow karein')}}}
  recOn=true;try{rec.start()}catch(_){}return true}
@@ -212,11 +255,19 @@ cv.addEventListener('pointerdown',e=>{if(!live||SR)return;const r=R();
 function startGame(){me=($('sn').value.trim()||'Player').slice(0,14);try{localStorage.setItem('bbname',me)}catch(_){}
  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(_){}
  if(!micStart())toast('Voice ke liye Chrome use karein. Abhi balloon par tap karke khelein');
- balloons=[];parts=[];rings=[];pops=[];score=0;nextSp=0;T0=Date.now()+4000;live=true;
- $('me').textContent=me+': 0';$('best').textContent='🏆 '+best;show('');document.body.classList.add('playing')}
-function finish(){if(!live)return;live=false;micStop();document.body.classList.remove('playing');$('say').textContent='';
+ balloons=[];parts=[];rings=[];pops=[];score=0;right=0;wrong=0;hits={};jd={};wrongFlash=0;nextSp=0;T0=Date.now()+4000;live=true;
+ hudMe();$('wr').textContent='❌ 0';locInit();musicStart();show('');document.body.classList.add('playing')}
+function finish(){if(!live)return;live=false;micStop();musicStop();document.body.classList.remove('playing');$('say').textContent='';
  const nb=score>best;if(nb){best=score;try{localStorage.setItem('bbbest',best)}catch(_){}}
- $('sc').textContent=score;$('bs').textContent=nb&&score>0?'🏆 Naya best score!':'🏆 Best: '+best;show('end')}
+ const li=lvOf(score),L=LEVELS[li],N=LEVELS[li+1],tot=right+wrong;
+ $('lv').textContent=L.e+' Level '+(li+1)+': '+L.n;$('sc').textContent=score;
+ $('s1').textContent=right;$('s2').textContent=wrong;$('s3').textContent=tot?Math.round(right/tot*100)+'%':'-';
+ $('nx').textContent=N?'Agla level ('+(li+2)+') ke liye '+(N.min-score)+' points aur chahiye':'👑 Aap sab se upar level par hain!';
+ $('bs').textContent=nb&&score>0?'🏆 Naya best score!':'🏆 Best: '+best;
+ const el=$('elc');el.textContent='';
+ if(LOC){const a=document.createElement('a');a.href='https://www.openstreetmap.org/?mlat='+LOC.la+'&mlon='+LOC.lo+'#map=12/'+LOC.la+'/'+LOC.lo;a.target='_blank';a.rel='noopener';a.textContent='📍 '+(LOC.city||(LOC.la+', '+LOC.lo))+' 🗺';el.append(me+' ka location: ',a)}
+ else el.textContent='📍 Location off (permission allow karein)';
+ show('end')}
 $('go').onclick=startGame;$('again').onclick=startGame;
 $('sn').addEventListener('keydown',e=>{if(e.key==='Enter')startGame()});
 let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(fit,150)});
